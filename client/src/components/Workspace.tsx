@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import ChatPanel from './ChatPanel';
 import PreviewFrame from './PreviewFrame';
 import CodeEditor from './CodeEditor';
-import { generateLandingPageStream } from '../services/geminiService';
+import { streamGenerate } from '../services/api';
 import { LandingPageData, ChatMessage } from '../types';
 import { Smartphone, Monitor, Download, Code, Eye, ChevronLeft, Save, Sun, Moon } from 'lucide-react';
 import { useProject } from '../context/ProjectContext';
@@ -51,40 +51,38 @@ const Workspace: React.FC = () => {
     }
 
     try {
-      // Use the streaming generator
-      const stream = generateLandingPageStream(messageContent, landingPageData || undefined);
-      
-      let finalData: LandingPageData | null = null;
+      // Use the streaming generator from the backend API
+      const stream = streamGenerate(messageContent, landingPageData?.html);
+
       let lastUpdateTime = Date.now();
       let fullCode = '';
 
-      for await (const partialData of stream) {
+      for await (const htmlText of stream) {
         // Update the stream state for the CodeEditor immediately
-        setStreamedCode(partialData.html);
-        fullCode = partialData.html;
-        finalData = partialData;
+        setStreamedCode(htmlText);
+        fullCode = htmlText;
 
         // Throttle updates to the preview (iframe)
         if (Date.now() - lastUpdateTime > 1500) {
-          setLandingPageData(partialData);
+          setLandingPageData({ html: htmlText });
           lastUpdateTime = Date.now();
         }
       }
-      
+
       // Final update to state
-      if (finalData) {
-        setLandingPageData(finalData);
-        // 2. Update Project Context (Save to DB/LocalStorage)
-        updateProjectCode(currentProject.id, finalData.html);
+      if (fullCode) {
+        setLandingPageData({ html: fullCode });
+        // 2. Update Project Context (Save to DB via API)
+        updateProjectCode(currentProject.id, fullCode);
       }
-      
+
       // 3. Add AI success message to context
-      const aiMsg: ChatMessage = { 
-        role: 'ai', 
-        content: finalData 
-          ? "I've updated the landing page based on your request." 
-          : "I've created a new landing page for you.", 
-        timestamp: Date.now() 
+      const aiMsg: ChatMessage = {
+        role: 'ai',
+        content: fullCode
+          ? "I've updated the landing page based on your request."
+          : "I've created a new landing page for you.",
+        timestamp: Date.now()
       };
       addMessageToProject(currentProject.id, aiMsg);
 

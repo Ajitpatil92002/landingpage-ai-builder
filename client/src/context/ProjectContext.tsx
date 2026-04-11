@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Project, ChatMessage } from '../types';
+import * as api from '../services/api';
 
 interface ProjectContextType {
   projects: Project[];
@@ -26,35 +27,17 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [projects, setProjects] = useState<Project[]>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
 
-  // Load from local storage on mount
+  // Load projects from server on mount
   useEffect(() => {
-    const savedProjects = localStorage.getItem('lumina_projects');
-    if (savedProjects) {
-      try {
-        setProjects(JSON.parse(savedProjects));
-      } catch (e) {
-        console.error("Failed to parse projects from local storage", e);
-      }
-    }
+    api.fetchProjects().then(setProjects).catch(console.error);
   }, []);
 
-  // Save to local storage whenever projects change
-  useEffect(() => {
-    localStorage.setItem('lumina_projects', JSON.stringify(projects));
-  }, [projects]);
-
   const createProject = (name: string) => {
-    const newProject: Project = {
-      id: crypto.randomUUID(),
-      name: name || 'Untitled Project',
-      createdAt: Date.now(),
-      lastModified: Date.now(),
-      messages: [],
-      code: '', // Start empty
-      previewData: null
-    };
-    setProjects(prev => [newProject, ...prev]);
-    setCurrentProjectId(newProject.id);
+    const id = crypto.randomUUID();
+    api.createProject(id, name).then(project => {
+      setProjects(prev => [project, ...prev]);
+      setCurrentProjectId(id);
+    }).catch(console.error);
   };
 
   const selectProject = (id: string) => {
@@ -62,13 +45,16 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const deleteProject = (id: string) => {
-    setProjects(prev => prev.filter(p => p.id !== id));
-    if (currentProjectId === id) {
-      setCurrentProjectId(null);
-    }
+    api.deleteProject(id).then(() => {
+      setProjects(prev => prev.filter(p => p.id !== id));
+      if (currentProjectId === id) {
+        setCurrentProjectId(null);
+      }
+    }).catch(console.error);
   };
 
   const updateProjectCode = (id: string, code: string) => {
+    api.updateProjectCode(id, code).catch(console.error);
     setProjects(prev => prev.map(p => {
       if (p.id === id) {
         return {
@@ -83,6 +69,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const addMessageToProject = (id: string, message: ChatMessage) => {
+    api.addMessage(id, message.role, message.content).catch(console.error);
     setProjects(prev => prev.map(p => {
       if (p.id === id) {
         return {

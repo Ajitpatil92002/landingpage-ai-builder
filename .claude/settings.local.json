@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__plugin_pinecone_pinecone__search-docs",
+      "Bash(cp App.tsx client/src/App.tsx)",
+      "Bash(cp index.tsx client/src/index.tsx)",
+      "Bash(cp types.ts client/src/types.ts)",
+      "Bash(cp context/ThemeContext.tsx client/src/context/ThemeContext.tsx)",
+      "Bash(cp components/ChatPanel.tsx client/src/components/ChatPanel.tsx)"
+    ]
+  }
+}
