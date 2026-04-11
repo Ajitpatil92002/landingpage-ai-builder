@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import ChatPanel from './ChatPanel';
 import PreviewFrame from './PreviewFrame';
 import CodeEditor from './CodeEditor';
-import { generateHtml } from '../services/api';
+import { streamGenerate } from '../services/api';
 import { LandingPageData, ChatMessage } from '../types';
 import { Smartphone, Monitor, Download, Code, Eye, ChevronLeft, Save, Sun, Moon } from 'lucide-react';
 import { useProject } from '../context/ProjectContext';
@@ -40,24 +40,36 @@ const Workspace: React.FC = () => {
     addMessageToProject(currentProject.id, newUserMsg);
 
     setIsGenerating(true);
+    setStreamedCode(landingPageData?.html || '');
 
-    // Switch to preview
     if (activeTab === 'code' && !landingPageData) {
       setActiveTab('preview');
     }
 
     try {
-      const html = await generateHtml(messageContent, landingPageData?.html);
+      const stream = streamGenerate(messageContent, landingPageData?.html);
 
-      if (html) {
-        setLandingPageData({ html });
-        setStreamedCode(html);
-        updateProjectCode(currentProject.id, html);
+      let lastUpdateTime = Date.now();
+      let fullCode = '';
+
+      for await (const htmlText of stream) {
+        setStreamedCode(htmlText);
+        fullCode = htmlText;
+
+        if (Date.now() - lastUpdateTime > 1500) {
+          setLandingPageData({ html: htmlText });
+          lastUpdateTime = Date.now();
+        }
+      }
+
+      if (fullCode) {
+        setLandingPageData({ html: fullCode });
+        updateProjectCode(currentProject.id, fullCode);
       }
 
       const aiMsg: ChatMessage = {
         role: 'ai',
-        content: html
+        content: fullCode
           ? "I've updated the landing page based on your request."
           : "I couldn't generate the page. Please try again.",
         timestamp: Date.now()

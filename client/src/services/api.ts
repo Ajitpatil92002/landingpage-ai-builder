@@ -48,9 +48,9 @@ export async function addMessage(projectId: string, role: string, content: strin
   });
 }
 
-// --- AI Generation ---
+// --- AI Generation (SSE streaming) ---
 
-export async function generateHtml(prompt: string, currentHtml?: string): Promise<string> {
+export async function* streamGenerate(prompt: string, currentHtml?: string): AsyncGenerator<string> {
   const res = await fetch(`${API_BASE}/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -61,8 +61,39 @@ export async function generateHtml(prompt: string, currentHtml?: string): Promis
     throw new Error(`Generation failed: ${res.statusText}`);
   }
 
-  const data = await res.json();
-  return data.html;
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let accumulated = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+
+    // Parse SSE events (split by double newline)
+    const events = buffer.split('\n\n');
+    buffer = events.pop() || ''; // Keep incomplete event in buffer
+
+    for (const event of events) {
+      for (const line of event.split('\n')) {
+        if (!line.startsWith('data: ')) continue;
+        const data = line.slice(6);
+
+        if (data === '[DONE]') return;
+
+        try {
+          const parsed = JSON.parse(data);
+          accumulated += parsed.text;
+          const clean = accumulated.replace(/```html/g, '').replace(/```/g, '');
+          yield clean;
+        } catch {
+          // Skip malformed JSON
+        }
+      }
+    }
+  }
 }
 
 // --- Mapper ---

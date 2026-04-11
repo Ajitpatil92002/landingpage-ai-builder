@@ -1,5 +1,5 @@
 import { google } from '@ai-sdk/google';
-import { generateText } from 'ai';
+import { streamText } from 'ai';
 import { Router } from 'express';
 
 const router = Router();
@@ -34,22 +34,32 @@ router.post('/generate', async (req, res) => {
             ? `User Request: "${prompt}"\n\nCurrent HTML Code:\n${currentHtml}`
             : `Create a complete, single-file HTML landing page based on: "${prompt}". Make it look amazing.`;
 
-        const { text } = await generateText({
+        const result = streamText({
             model: google('gemini-2.5-flash'),
             system: SYSTEM_PROMPT,
             prompt: userContent,
         });
 
-        // Clean up markdown code blocks if model slips
-        const cleanHtml = text
-            .replace(/```html/g, '')
-            .replace(/```/g, '')
-            .trim();
+        // Use SSE format for reliable streaming through Bun + Express
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders();
 
-        res.json({ html: cleanHtml });
+        for await (const chunk of result.textStream) {
+            const data = JSON.stringify({ text: chunk });
+            res.write(`data: ${data}\n\n`);
+        }
+
+        res.write('data: [DONE]\n\n');
+        res.end();
     } catch (error) {
         console.error('Generation error:', error);
-        res.status(500).json({ error: 'Failed to generate' });
+        if (!res.headersSent) {
+            res.status(500).json({ error: 'Failed to generate' });
+        } else {
+            res.end();
+        }
     }
 });
 
