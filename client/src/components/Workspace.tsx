@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import ChatPanel from './ChatPanel';
 import PreviewFrame from './PreviewFrame';
 import CodeEditor from './CodeEditor';
-import { streamGenerate } from '../services/api';
+import { generateHtml } from '../services/api';
 import { LandingPageData, ChatMessage } from '../types';
 import { Smartphone, Monitor, Download, Code, Eye, ChevronLeft, Save, Sun, Moon } from 'lucide-react';
 import { useProject } from '../context/ProjectContext';
@@ -36,14 +36,10 @@ const Workspace: React.FC = () => {
   const handleSendMessage = useCallback(async (messageContent: string) => {
     if (!currentProject) return;
 
-    // 1. Add user message to context
     const newUserMsg: ChatMessage = { role: 'user', content: messageContent, timestamp: Date.now() };
     addMessageToProject(currentProject.id, newUserMsg);
-    
+
     setIsGenerating(true);
-    
-    // Initialize streamed code with current data
-    setStreamedCode(landingPageData?.html || '');
 
     // Switch to preview
     if (activeTab === 'code' && !landingPageData) {
@@ -51,47 +47,29 @@ const Workspace: React.FC = () => {
     }
 
     try {
-      // Use the streaming generator from the backend API
-      const stream = streamGenerate(messageContent, landingPageData?.html);
+      const html = await generateHtml(messageContent, landingPageData?.html);
 
-      let lastUpdateTime = Date.now();
-      let fullCode = '';
-
-      for await (const htmlText of stream) {
-        // Update the stream state for the CodeEditor immediately
-        setStreamedCode(htmlText);
-        fullCode = htmlText;
-
-        // Throttle updates to the preview (iframe)
-        if (Date.now() - lastUpdateTime > 1500) {
-          setLandingPageData({ html: htmlText });
-          lastUpdateTime = Date.now();
-        }
+      if (html) {
+        setLandingPageData({ html });
+        setStreamedCode(html);
+        updateProjectCode(currentProject.id, html);
       }
 
-      // Final update to state
-      if (fullCode) {
-        setLandingPageData({ html: fullCode });
-        // 2. Update Project Context (Save to DB via API)
-        updateProjectCode(currentProject.id, fullCode);
-      }
-
-      // 3. Add AI success message to context
       const aiMsg: ChatMessage = {
         role: 'ai',
-        content: fullCode
+        content: html
           ? "I've updated the landing page based on your request."
-          : "I've created a new landing page for you.",
+          : "I couldn't generate the page. Please try again.",
         timestamp: Date.now()
       };
       addMessageToProject(currentProject.id, aiMsg);
 
     } catch (error) {
       console.error("Failed to generate:", error);
-      const errorMsg: ChatMessage = { 
-        role: 'ai', 
-        content: "Sorry, I encountered an error while processing your request.", 
-        timestamp: Date.now() 
+      const errorMsg: ChatMessage = {
+        role: 'ai',
+        content: "Sorry, I encountered an error while processing your request.",
+        timestamp: Date.now()
       };
       addMessageToProject(currentProject.id, errorMsg);
     } finally {

@@ -48,9 +48,9 @@ export async function addMessage(projectId: string, role: string, content: strin
   });
 }
 
-// --- AI Generation Streaming ---
+// --- AI Generation ---
 
-export async function* streamGenerate(prompt: string, currentHtml?: string): AsyncGenerator<string> {
+export async function generateHtml(prompt: string, currentHtml?: string): Promise<string> {
   const res = await fetch(`${API_BASE}/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -61,19 +61,8 @@ export async function* streamGenerate(prompt: string, currentHtml?: string): Asy
     throw new Error(`Generation failed: ${res.statusText}`);
   }
 
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let accumulated = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    accumulated += chunk;
-    // Clean up markdown code blocks if model slips
-    const clean = accumulated.replace(/```html/g, '').replace(/```/g, '');
-    yield clean;
-  }
+  const data = await res.json();
+  return data.html;
 }
 
 // --- Mapper ---
@@ -82,13 +71,13 @@ function mapProjectFromApi(p: any): Project {
   return {
     id: p.id,
     name: p.name,
-    createdAt: p.createdAt,
-    lastModified: p.updatedAt,
+    createdAt: p.createdAt || p.created_at,
+    lastModified: p.updatedAt || p.updated_at,
     code: p.code || '',
     messages: (p.messages || []).map((m: any) => ({
       role: m.role,
       content: m.content,
-      timestamp: m.createdAt,
+      timestamp: m.createdAt || m.created_at,
     })),
     previewData: p.code ? { html: p.code } : null,
   };
